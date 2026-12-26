@@ -90,8 +90,10 @@ window.addEventListener("mapReady", async () => {
         const dpr = window.devicePixelRatio || 1;
 
         // Canvasの左上位置を地図の左上に合わせる
-        const topLeft = projection.fromContainerPixelToDivPixel(
+        const topLeft = projection.fromLatLngToDivPixel(
+          projection.fromContainerPixelToLatLng(
           new google.maps.Point(0, 0)
+          )
         );
 
         if (!topLeft) return;
