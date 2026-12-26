@@ -8,6 +8,41 @@ let canvasOverlay = null;
 
 
 // ======================================
+// 共通処理
+// ======================================
+function escapeHTML(value) {
+  return String(value ?? "").replace(/[&<>"']/g, c => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[c]);
+}
+
+
+// ======================================
+// ポップアップを閉じる
+// ======================================
+function closePopup() {
+  if (activeInfoWindow) {
+    activeInfoWindow.close();
+    activeInfoWindow = null;
+  }
+}
+
+
+// ======================================
+// Escキー
+// ======================================
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") {
+    closePopup();
+  }
+});
+
+
+// ======================================
 // Google Maps 初期化完了後
 // ======================================
 window.addEventListener("mapReady", async () => {
@@ -19,18 +54,6 @@ window.addEventListener("mapReady", async () => {
   const GRID_SIZE = 100;
   const DENSITY_RADIUS = 100;
 
-  // --------------------------------------
-  // HTMLエスケープ
-  // --------------------------------------
-  function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, c => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    })[c]);
-  }
 
   // --------------------------------------
   // 矩形の重なり判定
@@ -43,6 +66,7 @@ window.addEventListener("mapReady", async () => {
       a.top >= b.bottom
     );
   }
+
 
   // --------------------------------------
   // ラベルとピンの重なり判定
@@ -64,9 +88,10 @@ window.addEventListener("mapReady", async () => {
     return dx * dx + dy * dy <= (pin.radius + 2) ** 2;
   }
 
-  // --------------------------------------
+
+  // ======================================
   // 空間グリッド
-  // --------------------------------------
+  // ======================================
   class SpatialGrid {
 
     constructor(size = GRID_SIZE) {
@@ -100,6 +125,7 @@ window.addEventListener("mapReady", async () => {
 
       for (let gx = minX; gx <= maxX; gx++) {
         for (let gy = minY; gy <= maxY; gy++) {
+
           const cell = this.cells.get(this.key(gx, gy));
 
           if (cell) {
@@ -112,11 +138,11 @@ window.addEventListener("mapReady", async () => {
     }
   }
 
+
   // --------------------------------------
-  // 密集度から店名表示ズームを決定
+  // 密集度による店名表示ズーム
   // --------------------------------------
   function getLabelZoom(point, grid) {
-
     let nearby = 0;
 
     const candidates = grid.query(
@@ -152,15 +178,25 @@ window.addEventListener("mapReady", async () => {
       super();
 
       this.features = features;
+
+      // 表示用Canvas
       this.canvas = null;
       this.ctx = null;
+
+      // 裏Canvas
+      this.backCanvas = document.createElement("canvas");
+      this.backCtx = this.backCanvas.getContext("2d");
+
       this.hitPoints = [];
+
       this.drawScheduled = false;
       this.frameId = null;
+
       this.origin = { x: 0, y: 0 };
 
       this.setMap(window.map);
     }
+
 
     // --------------------------------------
     // Canvas生成
@@ -180,18 +216,21 @@ window.addEventListener("mapReady", async () => {
 
       this.getPanes().overlayLayer.appendChild(this.canvas);
 
+      // 地図クリック
       this.clickListener = map.addListener("click", e => {
         this.handleClick(e);
       });
 
+      // マウス移動
       this.mouseMoveListener = map.addListener("mousemove", e => {
         this.handleMouseMove(e);
       });
     }
 
-    // --------------------------------------
-    // 描画
-    // --------------------------------------
+
+    // ======================================
+    // Canvas描画
+    // ======================================
     draw() {
 
       if (this.drawScheduled) return;
@@ -218,29 +257,44 @@ window.addEventListener("mapReady", async () => {
 
         const dpr = window.devicePixelRatio || 1;
 
-        // 画面左上をOverlayの座標に変換
+
+        // ======================================
+        // Canvas位置合わせ
+        // ======================================
         const topLeftLatLng =
           projection.fromContainerPixelToLatLng(
             new google.maps.Point(0, 0)
           );
+
+        if (!topLeftLatLng) return;
 
         const topLeft =
           projection.fromLatLngToDivPixel(topLeftLatLng);
 
         if (!topLeft) return;
 
-        this.origin = {
+        const origin = {
           x: topLeft.x,
           y: topLeft.y
         };
 
-        this.canvas.style.left = topLeft.x + "px";
-        this.canvas.style.top = topLeft.y + "px";
 
-        // サイズが変わったときだけCanvasをリサイズ
+        // ======================================
+        // Canvasサイズ
+        // ======================================
         const pixelWidth = Math.round(width * dpr);
         const pixelHeight = Math.round(height * dpr);
 
+        // 裏Canvasのサイズ調整
+        if (
+          this.backCanvas.width !== pixelWidth ||
+          this.backCanvas.height !== pixelHeight
+        ) {
+          this.backCanvas.width = pixelWidth;
+          this.backCanvas.height = pixelHeight;
+        }
+
+        // 表Canvasのサイズ調整
         if (
           this.canvas.width !== pixelWidth ||
           this.canvas.height !== pixelHeight
@@ -252,7 +306,11 @@ window.addEventListener("mapReady", async () => {
         this.canvas.style.width = width + "px";
         this.canvas.style.height = height + "px";
 
-        const ctx = this.ctx;
+
+        // ======================================
+        // 裏Canvasに描画
+        // ======================================
+        const ctx = this.backCtx;
 
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.clearRect(0, 0, width, height);
@@ -263,6 +321,7 @@ window.addEventListener("mapReady", async () => {
           zoom < 8 ? 12 :
           zoom < 12 ? 15 :
           18;
+
 
         // ======================================
         // ① 表示範囲内の店舗座標を取得
@@ -276,6 +335,11 @@ window.addEventListener("mapReady", async () => {
 
           const [lng, lat] = f.geometry.coordinates;
 
+          if (!Number.isFinite(lng) ||
+              !Number.isFinite(lat)) {
+            continue;
+          }
+
           const latLng = new google.maps.LatLng(lat, lng);
 
           if (!bounds.contains(latLng)) continue;
@@ -285,8 +349,8 @@ window.addEventListener("mapReady", async () => {
 
           if (!point) continue;
 
-          const x = point.x - this.origin.x;
-          const y = point.y - this.origin.y;
+          const x = point.x - origin.x;
+          const y = point.y - origin.y;
 
           if (
             x < -150 ||
@@ -308,10 +372,9 @@ window.addEventListener("mapReady", async () => {
           pinGrid.add(p);
         }
 
-        this.hitPoints = visiblePoints;
 
         // ======================================
-        // ② 緑丸と通し番号を描画
+        // ② 緑丸と通し番号
         // ======================================
         for (const p of visiblePoints) {
 
@@ -342,8 +405,9 @@ window.addEventListener("mapReady", async () => {
           );
         }
 
+
         // ======================================
-        // ③ 店舗名を描画
+        // ③ 店舗名
         // ======================================
         if (zoom >= LABEL_MIN_ZOOM) {
 
@@ -373,8 +437,9 @@ window.addEventListener("mapReady", async () => {
               bottom: labelY + 16
             };
 
+
             // --------------------------------------
-            // 他のピンとの重なり
+            // ピンとの重なり判定
             // --------------------------------------
             const searchRadius =
               Math.max(textWidth / 2, 50) + radius + 10;
@@ -393,8 +458,9 @@ window.addEventListener("mapReady", async () => {
               continue;
             }
 
+
             // --------------------------------------
-            // 店舗名同士の重なり
+            // 店舗名同士の重なり判定
             // --------------------------------------
             const nearbyLabels = labelGrid.query(
               p.x,
@@ -410,7 +476,8 @@ window.addEventListener("mapReady", async () => {
               continue;
             }
 
-            // 店名を採用
+
+            // 店舗名を採用
             labelGrid.add({
               x: p.x,
               y: labelY,
@@ -425,12 +492,38 @@ window.addEventListener("mapReady", async () => {
             ctx.fillText(name, p.x, labelY);
           }
         }
+
+
+        // ======================================
+        // ④ 完成した画像を表Canvasへ転送
+        // ======================================
+        const frontCtx = this.ctx;
+
+        frontCtx.setTransform(1, 0, 0, 1, 0, 0);
+
+        frontCtx.clearRect(
+          0,
+          0,
+          this.canvas.width,
+          this.canvas.height
+        );
+
+        frontCtx.drawImage(this.backCanvas, 0, 0);
+
+        // 描画が完成してから位置とクリック判定を更新
+        this.canvas.style.left = origin.x + "px";
+        this.canvas.style.top = origin.y + "px";
+
+        this.origin = origin;
+        this.hitPoints = visiblePoints;
+
       });
     }
 
-    // --------------------------------------
+
+    // ======================================
     // クリック判定
-    // --------------------------------------
+    // ======================================
     handleClick(e) {
 
       if (!e.latLng) return;
@@ -446,7 +539,6 @@ window.addEventListener("mapReady", async () => {
       const x = point.x - this.origin.x;
       const y = point.y - this.origin.y;
 
-      // ピンをクリックしたか判定
       for (let i = this.hitPoints.length - 1; i >= 0; i--) {
 
         const p = this.hitPoints[i];
@@ -460,16 +552,14 @@ window.addEventListener("mapReady", async () => {
         }
       }
 
-      // ピン以外をクリックした場合は閉じる
-      if (activeInfoWindow) {
-        activeInfoWindow.close();
-        activeInfoWindow = null;
-      }
+      // ピン以外をクリックした場合
+      closePopup();
     }
 
-    // --------------------------------------
+
+    // ======================================
     // カーソル変更
-    // --------------------------------------
+    // ======================================
     handleMouseMove(e) {
 
       if (!e.latLng) return;
@@ -496,9 +586,10 @@ window.addEventListener("mapReady", async () => {
       map.getDiv().style.cursor = hit ? "pointer" : "";
     }
 
-    // --------------------------------------
-    // 削除
-    // --------------------------------------
+
+    // ======================================
+    // Overlay削除
+    // ======================================
     onRemove() {
 
       if (this.frameId !== null) {
@@ -563,19 +654,6 @@ window.showPopup = function(feature) {
 
   const [lng, lat] = feature.geometry.coordinates;
 
-  // HTMLエスケープ
-  const escapeHTML = value =>
-    String(value ?? "").replace(/[&<>"']/g, c => ({
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;"
-    })[c]);
-
-  // --------------------------------------
-  // ポップアップHTML
-  // --------------------------------------
   const content = `
     <div style="
       background:#fff;
@@ -601,24 +679,16 @@ window.showPopup = function(feature) {
         gap:12px;
       ">
 
-        <!-- 店舗名 -->
-        <div style="
-          flex:1;
-          min-width:0;
-        ">
+        <div style="flex:1;min-width:0;">
           ${escapeHTML(name)}
 
           ${rename ? `
-            <div style="
-              font-size:11px;
-              opacity:0.85;
-            ">
+            <div style="font-size:11px;opacity:0.85;">
               ${escapeHTML(rename)}
             </div>
           ` : ""}
         </div>
 
-        <!-- 閉じるボタン -->
         <button
           type="button"
           class="popup-close"
@@ -640,7 +710,6 @@ window.showPopup = function(feature) {
       <!-- 店舗情報 -->
       <div style="padding:10px 12px;">
 
-        <!-- 通し番号・訪問日時 -->
         <div style="
           display:flex;
           gap:12px;
@@ -655,11 +724,7 @@ window.showPopup = function(feature) {
           </span>
         </div>
 
-        <!-- 住所 -->
-        <div style="
-          color:#666;
-          font-size:12px;
-        ">
+        <div style="color:#666;font-size:12px;">
           ${escapeHTML(address)}
         </div>
 
@@ -667,16 +732,9 @@ window.showPopup = function(feature) {
     </div>
   `;
 
-  // --------------------------------------
   // 既存ポップアップを閉じる
-  // --------------------------------------
-  if (activeInfoWindow) {
-    activeInfoWindow.close();
-  }
+  closePopup();
 
-  // --------------------------------------
-  // Google Maps InfoWindow
-  // --------------------------------------
   const infoWindow = new google.maps.InfoWindow({
     content,
     position: { lat, lng },
@@ -686,31 +744,19 @@ window.showPopup = function(feature) {
 
   activeInfoWindow = infoWindow;
 
-  // --------------------------------------
-  // 閉じるボタンのイベント
-  // --------------------------------------
+  // 閉じるボタン
   google.maps.event.addListenerOnce(
     infoWindow,
     "domready",
     () => {
-      const container = infoWindow.getContent();
 
-      // HTML文字列を渡しているため、
-      // 表示中のポップアップからボタンを取得
-      const closeBtn = document.querySelector(
-        ".popup-close"
-      );
+      const closeBtn = document.querySelector(".popup-close");
 
       if (closeBtn) {
-        closeBtn.onclick = () => {
-          infoWindow.close();
-        };
+        closeBtn.onclick = () => closePopup();
       }
     }
   );
 
-  // --------------------------------------
-  // ポップアップ表示
-  // --------------------------------------
   infoWindow.open({ map });
 };
