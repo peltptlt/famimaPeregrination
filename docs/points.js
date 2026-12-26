@@ -1,140 +1,161 @@
 window.allPoints = [];
+window.storeMarkers = [];
 
-map.on('load', () => {
-  fetch('famimaPeregrination.geojson')
-    .then(res => res.json())
-    .then(json => {
-      allPoints = json.features || [];
-      
-      document.dispatchEvent(new Event('pointsLoaded'));
-      
-      map.addSource('points', {
-        type: 'geojson',
-        data: json
-      });
+let activeInfoWindow = null;
 
-      map.addLayer({
-        id: 'points-circle-outline',
-        type: 'circle',
-        source: 'points',
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 12, 10, 16],
-          'circle-color': '#ffffff'
-        }
-      });
+// --------------------------------------
+// GeoJSON読み込み
+// --------------------------------------
+window.addEventListener("mapReady", async () => {
 
-      map.addLayer({
-        id: 'points-circle-inner',
-        type: 'circle',
-        source: 'points',
-        paint: {
-          'circle-radius': ['interpolate', ['linear'], ['zoom'], 5, 10, 10, 14, 15, 18],
-          'circle-color': '#1e8e3e'
-        }
-      });
+  try {
+    const res = await fetch("famimaPeregrination.geojson");
 
-      map.addLayer({
-        id: 'points-number',
-        type: 'symbol',
-        source: 'points',
-        layout: {
-          'text-field': ['to-string', ['get', 'no']],
-          'text-size': ['interpolate', ['linear'], ['zoom'], 5, 11, 10, 13, 15, 15],
-          'text-font': ['Open Sans Semibold'],
-          'text-anchor': 'center',
-          'text-allow-overlap': true
+    if (!res.ok) {
+      throw new Error(`GeoJSON取得失敗: ${res.status}`);
+    }
+
+    const json = await res.json();
+    window.allPoints = json.features || [];
+
+    // マーカー作成
+    allPoints.forEach(f => {
+
+      const [lng, lat] = f.geometry.coordinates;
+
+      const marker = new google.maps.Marker({
+        position: { lat, lng },
+        map: map,
+
+        label: {
+          text: String(f.properties.no),
+          color: "#ffffff",
+          fontSize: "11px",
+          fontWeight: "bold"
         },
-        paint: {
-          'text-color': '#ffffff',
-          'text-halo-color': 'rgba(0,0,0,0.3)',
-          'text-halo-width': 1
-        }
-      });
 
-      map.addLayer({
-        id: 'points-label',
-        type: 'symbol',
-        source: 'points',
-        minzoom: 8,
-        layout: {
-          'text-field': ['get', 'name'],
-          'text-size': 12,
-          'text-font': ['Open Sans Semibold'],
-          'text-offset': [0, 1.6],
-          'text-anchor': 'top',
-          'text-allow-overlap': true,
-          'text-ignore-placement': true
+        icon: {
+          path: google.maps.SymbolPath.CIRCLE,
+          fillColor: "#1e8e3e",
+          fillOpacity: 1,
+          strokeColor: "#ffffff",
+          strokeWeight: 2,
+          scale: 15
         },
-        paint: {
-          'text-color': '#202124',
-          'text-halo-color': '#ffffff',
-          'text-halo-width': 2
-        }
+
+        title: f.properties.name || ""
       });
 
-      // クリック
-      map.on('click', 'points-number', e => showPopup(e.features[0]));
-      map.on('mouseenter', 'points-number', () => map.getCanvas().style.cursor = 'pointer');
-      map.on('mouseleave', 'points-number', () => map.getCanvas().style.cursor = '');
+      marker.addListener("click", () => {
+        showPopup(f, marker);
+      });
+
+      storeMarkers.push({
+        marker,
+        feature: f
+      });
     });
+
+    // 店舗データ読み込み完了
+    document.dispatchEvent(new Event("pointsLoaded"));
+
+  } catch (err) {
+    console.error("店舗データの読み込みに失敗しました", err);
+  }
+
 });
 
+
+// --------------------------------------
 // 共通ポップアップ
-window.showPopup = function(feature) {
+// --------------------------------------
+window.showPopup = function(feature, marker = null) {
+
   const name = feature.properties.name || "";
   const rename = feature.properties.rename?.trim() || "";
   const address = feature.properties.address || "";
   const date = feature.properties.date || "";
   const no = feature.properties.no;
 
-  new maplibregl.Popup({ offset: 12, maxWidth: '90vw' })
-    .setLngLat(feature.geometry.coordinates)
-    .setHTML(`
+  const [lng, lat] = feature.geometry.coordinates;
+
+  // HTMLに埋め込む文字列を安全に処理
+  const escapeHTML = value =>
+    String(value).replace(/[&<>"']/g, c => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    })[c]);
+
+  const content = `
+    <div style="
+      background:#fff;
+      border-radius:14px;
+      border:1.5px solid #dcdcdc;
+      box-shadow:0 4px 16px rgba(0,0,0,0.18);
+      font-size:13px;
+      line-height:1.45;
+      overflow:hidden;
+      max-width:90vw;
+    ">
+
       <div style="
-        background:#fff;
-        border-radius:14px;
-        border:1.5px solid #dcdcdc;
-        box-shadow:0 4px 16px rgba(0,0,0,0.18);
-        font-size:13px;
-        line-height:1.45;
-        overflow:hidden;
+        background:linear-gradient(135deg,#66bb6a,#43a047);
+        padding:8px 12px;
+        color:#fff;
+        font-size:15px;
+        font-weight:700;
       ">
+        ${escapeHTML(name)}
 
-        <!-- name 主役 -->
-        <div style="
-          background:linear-gradient(135deg, #66bb6a, #43a047);
-          padding:8px 12px;
-          color:#fff;
-          font-size:15px;
-          font-weight:700;
-          letter-spacing:0.4px;
-          text-shadow:0 1px 2px rgba(0,0,0,0.25);
-        ">
-          ${name}
-          ${rename ? `<div style="font-size:11px; opacity:0.85;">${rename}</div>` : ""}
-        </div>
-
-        <div style="padding:10px 12px;">
-
-          <!-- no + date 左寄せで統一 -->
-          <div style="
-            display:flex;
-            gap:12px;
-            color:#777;
-            font-size:11px;
-            margin-bottom:6px;
-          ">
-            <span>#${no}</span>
-            <span style="color:#1e88e5;">${date}</span>
+        ${rename ? `
+          <div style="font-size:11px;opacity:0.85;">
+            ${escapeHTML(rename)}
           </div>
-
-          <div style="color:#666; font-size:12px;">
-            ${address}
-          </div>
-
-        </div>
+        ` : ""}
       </div>
-    `)
-    .addTo(map);
-};
 
+      <div style="padding:10px 12px;">
+
+        <div style="
+          display:flex;
+          gap:12px;
+          color:#777;
+          font-size:11px;
+          margin-bottom:6px;
+        ">
+          <span>#${escapeHTML(no)}</span>
+          <span style="color:#1e88e5;">
+            ${escapeHTML(date)}
+          </span>
+        </div>
+
+        <div style="color:#666;font-size:12px;">
+          ${escapeHTML(address)}
+        </div>
+
+      </div>
+    </div>
+  `;
+
+  if (activeInfoWindow) {
+    activeInfoWindow.close();
+  }
+
+  activeInfoWindow = new google.maps.InfoWindow({
+    content,
+    position: { lat, lng },
+    maxWidth: 360
+  });
+
+  if (marker) {
+    activeInfoWindow.open({
+      map,
+      anchor: marker
+    });
+  } else {
+    activeInfoWindow.open({ map });
+  }
+};

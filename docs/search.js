@@ -30,8 +30,13 @@ input.addEventListener('input', () => {
       `;
 
       div.onclick = () => {
-        map.flyTo({ center: f.geometry.coordinates, zoom: 12 });
+        const [lng, lat] = f.geometry.coordinates;
+
+        map.panTo({ lat, lng });
+        map.setZoom(12);
+
         showPopup(f);
+        
         results.innerHTML = '';
         input.blur();
       };

@@ -154,7 +154,11 @@ document.addEventListener("pointsLoaded", () => {
 
       div.onclick = () => {
         listPanel.classList.remove('open');
-        map.flyTo({ center: f.geometry.coordinates, zoom: 13 });
+        const [lng, lat] = f.geometry.coordinates;
+        
+        map.panTo({ lat, lng });
+        map.setZoom(13);
+
         showPopup(f);
       };
 
