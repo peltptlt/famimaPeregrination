@@ -1,28 +1,34 @@
-window.map = new maplibregl.Map({
-  container: 'map',
-  center: [135.7, 35.0],
-  zoom: 6,
-  attributionControl: true,
-  style: {
-    version: 8,
-    glyphs: 'https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf',
-    sources: {
-      osm: {
-        type: 'raster',
-        tiles: ['https://tile.openstreetmap.org/{z}/{x}/{y}.png'],
-        tileSize: 256,
-        attribution: '© OpenStreetMap contributors'
-      }
-    },
-    layers: [{
-      id: 'osm',
-      type: 'raster',
-      source: 'osm'
-    }]
-  }
-});
+// --------------------------------------
+// Google Maps 初期化
+// --------------------------------------
+window.initMap = function () {
 
-document.getElementById('locateBtn').onclick = () => {
+  window.map = new google.maps.Map(
+    document.getElementById("map"),
+    {
+      center: {
+        lat: 35.0,
+        lng: 135.7
+      },
+      zoom: 6,
+      mapTypeId: "roadmap",
+      mapTypeControl: false,
+      streetViewControl: false,
+      fullscreenControl: false,
+      gestureHandling: "greedy"
+    }
+  );
+
+  // 地図初期化完了を通知
+  window.dispatchEvent(new Event("mapReady"));
+};
+
+
+// --------------------------------------
+// 現在地ボタン
+// --------------------------------------
+document.getElementById("locateBtn").onclick = () => {
+
   if (!navigator.geolocation) {
     alert("現在地取得がサポートされていません");
     return;
@@ -30,13 +36,16 @@ document.getElementById('locateBtn').onclick = () => {
 
   navigator.geolocation.getCurrentPosition(
     pos => {
+
       const { latitude, longitude } = pos.coords;
 
-      map.flyTo({
-        center: [longitude, latitude],
-        zoom: 15,
-        essential: true
+      map.panTo({
+        lat: latitude,
+        lng: longitude
       });
+
+      map.setZoom(15);
+
     },
     err => {
       alert("現在地を取得できませんでした");
