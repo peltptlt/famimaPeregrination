@@ -162,7 +162,7 @@ window.addEventListener("mapReady", async () => {
           );
 
           // 店舗名
-          if (zoom >= 8) {
+          if (zoom >= 13) {
 
             const name = f.properties.name || "";
 
