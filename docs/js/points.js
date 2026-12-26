@@ -446,6 +446,7 @@ window.addEventListener("mapReady", async () => {
       const x = point.x - this.origin.x;
       const y = point.y - this.origin.y;
 
+      // ピンをクリックしたか判定
       for (let i = this.hitPoints.length - 1; i >= 0; i--) {
 
         const p = this.hitPoints[i];
@@ -457,6 +458,12 @@ window.addEventListener("mapReady", async () => {
           showPopup(p.feature);
           return;
         }
+      }
+
+      // ピン以外をクリックした場合は閉じる
+      if (activeInfoWindow) {
+        activeInfoWindow.close();
+        activeInfoWindow = null;
       }
     }
 
