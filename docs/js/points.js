@@ -556,16 +556,19 @@ window.showPopup = function(feature) {
 
   const [lng, lat] = feature.geometry.coordinates;
 
+  // HTMLエスケープ
   const escapeHTML = value =>
     String(value ?? "").replace(/[&<>"']/g, c => ({
       "&": "&amp;",
       "<": "&lt;",
       ">": "&gt;",
       '"': "&quot;",
-      "'": "&quot;",
       "'": "&#39;"
     })[c]);
 
+  // --------------------------------------
+  // ポップアップHTML
+  // --------------------------------------
   const content = `
     <div style="
       background:#fff;
@@ -578,24 +581,59 @@ window.showPopup = function(feature) {
       max-width:90vw;
     ">
 
+      <!-- 緑色ヘッダー -->
       <div style="
         background:linear-gradient(135deg,#66bb6a,#43a047);
         padding:8px 12px;
         color:#fff;
         font-size:15px;
         font-weight:700;
+        display:flex;
+        justify-content:space-between;
+        align-items:center;
+        gap:12px;
       ">
-        ${escapeHTML(name)}
 
-        ${rename ? `
-          <div style="font-size:11px;opacity:0.85;">
-            ${escapeHTML(rename)}
-          </div>
-        ` : ""}
+        <!-- 店舗名 -->
+        <div style="
+          flex:1;
+          min-width:0;
+        ">
+          ${escapeHTML(name)}
+
+          ${rename ? `
+            <div style="
+              font-size:11px;
+              opacity:0.85;
+            ">
+              ${escapeHTML(rename)}
+            </div>
+          ` : ""}
+        </div>
+
+        <!-- 閉じるボタン -->
+        <button
+          type="button"
+          class="popup-close"
+          aria-label="閉じる"
+          style="
+            background:none;
+            border:none;
+            color:#fff;
+            font-size:22px;
+            line-height:1;
+            cursor:pointer;
+            padding:0 2px;
+            flex-shrink:0;
+          "
+        >×</button>
+
       </div>
 
+      <!-- 店舗情報 -->
       <div style="padding:10px 12px;">
 
+        <!-- 通し番号・訪問日時 -->
         <div style="
           display:flex;
           gap:12px;
@@ -604,12 +642,17 @@ window.showPopup = function(feature) {
           margin-bottom:6px;
         ">
           <span>#${escapeHTML(no)}</span>
+
           <span style="color:#1e88e5;">
             ${escapeHTML(date)}
           </span>
         </div>
 
-        <div style="color:#666;font-size:12px;">
+        <!-- 住所 -->
+        <div style="
+          color:#666;
+          font-size:12px;
+        ">
           ${escapeHTML(address)}
         </div>
 
@@ -617,15 +660,50 @@ window.showPopup = function(feature) {
     </div>
   `;
 
+  // --------------------------------------
+  // 既存ポップアップを閉じる
+  // --------------------------------------
   if (activeInfoWindow) {
     activeInfoWindow.close();
   }
 
-  activeInfoWindow = new google.maps.InfoWindow({
+  // --------------------------------------
+  // Google Maps InfoWindow
+  // --------------------------------------
+  const infoWindow = new google.maps.InfoWindow({
     content,
     position: { lat, lng },
-    maxWidth: 360
+    maxWidth: 360,
+    headerDisabled: true
   });
 
-  activeInfoWindow.open({ map });
+  activeInfoWindow = infoWindow;
+
+  // --------------------------------------
+  // 閉じるボタンのイベント
+  // --------------------------------------
+  google.maps.event.addListenerOnce(
+    infoWindow,
+    "domready",
+    () => {
+      const container = infoWindow.getContent();
+
+      // HTML文字列を渡しているため、
+      // 表示中のポップアップからボタンを取得
+      const closeBtn = document.querySelector(
+        ".popup-close"
+      );
+
+      if (closeBtn) {
+        closeBtn.onclick = () => {
+          infoWindow.close();
+        };
+      }
+    }
+  );
+
+  // --------------------------------------
+  // ポップアップ表示
+  // --------------------------------------
+  infoWindow.open({ map });
 };
