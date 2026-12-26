@@ -1,7 +1,240 @@
+// --------------------------------------
+// 店舗データ
+// --------------------------------------
 window.allPoints = [];
-window.storeMarkers = [];
 
 let activeInfoWindow = null;
+let canvasOverlay = null;
+
+
+// --------------------------------------
+// Canvas Overlay
+// --------------------------------------
+class StoreCanvasOverlay extends google.maps.OverlayView {
+
+  constructor(features) {
+    super();
+
+    this.features = features;
+    this.canvas = null;
+    this.ctx = null;
+    this.hitPoints = [];
+
+    this.drawScheduled = false;
+
+    this.setMap(window.map);
+  }
+
+
+  // --------------------------------------
+  // Canvas生成
+  // --------------------------------------
+  onAdd() {
+
+    this.canvas = document.createElement("canvas");
+
+    Object.assign(this.canvas.style, {
+      position: "absolute",
+      left: "0",
+      top: "0",
+      pointerEvents: "auto"
+    });
+
+    this.ctx = this.canvas.getContext("2d");
+
+    this.getPanes().overlayMouseTarget.appendChild(this.canvas);
+
+    this.canvas.addEventListener("click", e => {
+      this.handleClick(e);
+    });
+
+    this.canvas.addEventListener("mousemove", e => {
+      this.handleMouseMove(e);
+    });
+  }
+
+
+  // --------------------------------------
+  // 描画
+  // --------------------------------------
+  draw() {
+
+    if (this.drawScheduled) return;
+
+    this.drawScheduled = true;
+
+    requestAnimationFrame(() => {
+
+      this.drawScheduled = false;
+
+      if (!this.canvas) return;
+
+      const projection = this.getProjection();
+      if (!projection) return;
+
+      const mapDiv = map.getDiv();
+
+      const width = mapDiv.clientWidth;
+      const height = mapDiv.clientHeight;
+
+      const dpr = window.devicePixelRatio || 1;
+
+      this.canvas.width = width * dpr;
+      this.canvas.height = height * dpr;
+
+      this.canvas.style.width = width + "px";
+      this.canvas.style.height = height + "px";
+
+      const ctx = this.ctx;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, width, height);
+
+      const zoom = map.getZoom();
+
+      const radius =
+        zoom < 8 ? 12 :
+        zoom < 12 ? 15 :
+        18;
+
+      this.hitPoints = [];
+
+      this.features.forEach(f => {
+
+        const [lng, lat] = f.geometry.coordinates;
+
+        const point = projection.fromLatLngToDivPixel(
+          new google.maps.LatLng(lat, lng)
+        );
+
+        if (!point) return;
+
+        const x = point.x;
+        const y = point.y;
+
+        if (
+          x < -100 ||
+          y < -100 ||
+          x > width + 100 ||
+          y > height + 100
+        ) return;
+
+        // 白い縁取り
+        ctx.beginPath();
+        ctx.arc(x, y, radius + 2, 0, Math.PI * 2);
+        ctx.fillStyle = "#ffffff";
+        ctx.fill();
+
+        // 緑丸
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = "#1e8e3e";
+        ctx.fill();
+
+        // 店舗番号
+        ctx.fillStyle = "#ffffff";
+        ctx.font = `bold ${zoom < 10 ? 11 : 13}px Arial`;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+
+        ctx.fillText(
+          String(f.properties.no),
+          x,
+          y
+        );
+
+        // 店舗名
+        if (zoom >= 8) {
+
+          ctx.font = "bold 12px Arial";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "top";
+
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = "#ffffff";
+          ctx.fillStyle = "#202124";
+
+          const name = f.properties.name || "";
+
+          ctx.strokeText(name, x, y + radius + 5);
+          ctx.fillText(name, x, y + radius + 5);
+        }
+
+        // クリック判定用
+        this.hitPoints.push({
+          x,
+          y,
+          radius,
+          feature: f
+        });
+
+      });
+    });
+  }
+
+
+  // --------------------------------------
+  // クリック
+  // --------------------------------------
+  handleClick(e) {
+
+    const rect = this.canvas.getBoundingClientRect();
+
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    for (let i = this.hitPoints.length - 1; i >= 0; i--) {
+
+      const p = this.hitPoints[i];
+
+      const dx = x - p.x;
+      const dy = y - p.y;
+
+      if (dx * dx + dy * dy <= p.radius * p.radius) {
+
+        showPopup(p.feature);
+        return;
+      }
+    }
+  }
+
+
+  // --------------------------------------
+  // マウスカーソル
+  // --------------------------------------
+  handleMouseMove(e) {
+
+    const rect = this.canvas.getBoundingClientRect();
+
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+
+    const hit = this.hitPoints.some(p => {
+
+      const dx = x - p.x;
+      const dy = y - p.y;
+
+      return dx * dx + dy * dy <= p.radius * p.radius;
+    });
+
+    this.canvas.style.cursor = hit ? "pointer" : "";
+  }
+
+
+  // --------------------------------------
+  // 削除
+  // --------------------------------------
+  onRemove() {
+
+    if (this.canvas) {
+      this.canvas.remove();
+      this.canvas = null;
+    }
+
+    this.hitPoints = [];
+  }
+}
+
 
 // --------------------------------------
 // GeoJSON読み込み
@@ -9,6 +242,7 @@ let activeInfoWindow = null;
 window.addEventListener("mapReady", async () => {
 
   try {
+
     const res = await fetch("famimaPeregrination.geojson");
 
     if (!res.ok) {
@@ -16,60 +250,25 @@ window.addEventListener("mapReady", async () => {
     }
 
     const json = await res.json();
+
     window.allPoints = json.features || [];
 
-    // マーカー作成
-    allPoints.forEach(f => {
+    canvasOverlay = new StoreCanvasOverlay(allPoints);
 
-      const [lng, lat] = f.geometry.coordinates;
-
-      const marker = new google.maps.Marker({
-        position: { lat, lng },
-        map: map,
-
-        label: {
-          text: String(f.properties.no),
-          color: "#ffffff",
-          fontSize: "11px",
-          fontWeight: "bold"
-        },
-
-        icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          fillColor: "#1e8e3e",
-          fillOpacity: 1,
-          strokeColor: "#ffffff",
-          strokeWeight: 2,
-          scale: 15
-        },
-
-        title: f.properties.name || ""
-      });
-
-      marker.addListener("click", () => {
-        showPopup(f, marker);
-      });
-
-      storeMarkers.push({
-        marker,
-        feature: f
-      });
-    });
-
-    // 店舗データ読み込み完了
     document.dispatchEvent(new Event("pointsLoaded"));
 
   } catch (err) {
-    console.error("店舗データの読み込みに失敗しました", err);
-  }
 
+    console.error("店舗データの読み込みに失敗しました", err);
+
+  }
 });
 
 
 // --------------------------------------
 // 共通ポップアップ
 // --------------------------------------
-window.showPopup = function(feature, marker = null) {
+window.showPopup = function(feature) {
 
   const name = feature.properties.name || "";
   const rename = feature.properties.rename?.trim() || "";
@@ -79,7 +278,6 @@ window.showPopup = function(feature, marker = null) {
 
   const [lng, lat] = feature.geometry.coordinates;
 
-  // HTMLに埋め込む文字列を安全に処理
   const escapeHTML = value =>
     String(value).replace(/[&<>"']/g, c => ({
       "&": "&amp;",
@@ -150,12 +348,5 @@ window.showPopup = function(feature, marker = null) {
     maxWidth: 360
   });
 
-  if (marker) {
-    activeInfoWindow.open({
-      map,
-      anchor: marker
-    });
-  } else {
-    activeInfoWindow.open({ map });
-  }
+  activeInfoWindow.open({ map });
 };
